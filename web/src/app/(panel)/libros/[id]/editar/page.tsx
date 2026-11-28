@@ -5,6 +5,7 @@ import { use, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { Field, Msg, PageTitle, Portada } from "@/components/ui";
+import { normalizarIsbn } from "@/lib/isbn";
 
 type Libro = {
   id: number;
@@ -53,12 +54,69 @@ export default function EditarLibro({ params }: { params: Promise<{ id: string }
   const { id } = use(params);
   const router = useRouter();
   const portadaInput = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const [f, setF] = useState(VACIO);
   const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [subiendo, setSubiendo] = useState(false);
   const [err, setErr] = useState("");
+  const [escaneando, setEscaneando] = useState(false);
+  const [errorEscaner, setErrorEscaner] = useState("");
+  const [mensajeEscaner, setMensajeEscaner] = useState("");
+
+  useEffect(() => {
+    if (!escaneando) return;
+
+    let vigente = true;
+    let controles: { stop: () => void } | null = null;
+    let detenerAlIniciar = false;
+
+    async function iniciarEscaner() {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setErrorEscaner("No se puede acceder a la cámara desde este navegador o conexión.");
+        return;
+      }
+
+      try {
+        const video = videoRef.current;
+        if (!video) return;
+        const { BrowserMultiFormatReader } = await import("@zxing/browser");
+        if (!vigente) return;
+        const lector = new BrowserMultiFormatReader();
+        const scannerControles = await lector.decodeFromConstraints(
+          { video: { facingMode: { ideal: "environment" } }, audio: false },
+          video,
+          (resultado) => {
+            if (!vigente || !resultado) return;
+            const isbn = normalizarIsbn(resultado.getText());
+            if (!isbn) return;
+            setF((actual) => ({ ...actual, isbn }));
+            setMensajeEscaner("ISBN escaneado. Guarda los cambios para registrarlo.");
+            setEscaneando(false);
+            if (controles) controles.stop();
+            else detenerAlIniciar = true;
+          }
+        );
+        controles = scannerControles;
+        if (!vigente || detenerAlIniciar) scannerControles.stop();
+      } catch (x) {
+        if (vigente) {
+          const error = x instanceof Error ? x : new Error("No se pudo iniciar el lector de ISBN.");
+          setErrorEscaner(error.name === "NotAllowedError"
+            ? "Se denegó el permiso para usar la cámara. Habilítalo en el navegador e inténtalo otra vez."
+            : error.message || "No se pudo iniciar la cámara.");
+        }
+      }
+    }
+
+    void iniciarEscaner();
+    return () => {
+      vigente = false;
+      controles?.stop();
+      if (videoRef.current) videoRef.current.srcObject = null;
+    };
+  }, [escaneando]);
 
   useEffect(() => {
     let vigente = true;
@@ -157,7 +215,32 @@ export default function EditarLibro({ params }: { params: Promise<{ id: string }
           <span className="mt-1 block text-xs text-slate-500">Las reducciones solo se aplican a unidades disponibles.</span>
         </Field>
         <Field label="Título"><input className="input" required maxLength={300} value={f.titulo} onChange={set("titulo")} /></Field>
-        <Field label="ISBN"><input className="input" maxLength={20} value={f.isbn} onChange={set("isbn")} /></Field>
+        <Field label="ISBN">
+          <div className="flex gap-2">
+            <input
+              className="input min-w-0 flex-1"
+              maxLength={20}
+              value={f.isbn}
+              onChange={(e) => {
+                setF((actual) => ({ ...actual, isbn: e.target.value }));
+                setMensajeEscaner("");
+              }}
+            />
+            <button
+              type="button"
+              className="btn-ghost whitespace-nowrap"
+              disabled={guardando || subiendo}
+              onClick={() => {
+                setErrorEscaner("");
+                setMensajeEscaner("");
+                setEscaneando(true);
+              }}
+            >
+              Escanear ISBN
+            </button>
+          </div>
+          {mensajeEscaner && <p role="status" className="mt-1 text-xs text-emerald-700">{mensajeEscaner}</p>}
+        </Field>
         <Field label="Subtítulo"><input className="input" maxLength={300} value={f.subtitulo} onChange={set("subtitulo")} /></Field>
         <Field label="Autor(es) — separados por coma"><input className="input" maxLength={400} value={f.autor} onChange={set("autor")} /></Field>
         <Field label="Editorial"><input className="input" maxLength={200} value={f.editorial} onChange={set("editorial")} /></Field>
@@ -236,6 +319,19 @@ export default function EditarLibro({ params }: { params: Promise<{ id: string }
           <button className="btn" disabled={guardando || subiendo}>{guardando ? "Guardando…" : "Guardar cambios"}</button>
         </div>
       </form>
+      {escaneando && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/70 p-4">
+          <section role="dialog" aria-modal="true" aria-labelledby="titulo-escaner-isbn" className="card w-full max-w-lg space-y-4">
+            <div className="flex items-center justify-between gap-4">
+              <h2 id="titulo-escaner-isbn" className="text-lg font-semibold">Escanear ISBN</h2>
+              <button type="button" className="btn-ghost" onClick={() => setEscaneando(false)}>Cerrar</button>
+            </div>
+            <p className="text-sm text-slate-600">Enfoca con la cámara trasera el código de barras del libro.</p>
+            <video ref={videoRef} autoPlay muted playsInline className="aspect-video w-full rounded-xl bg-slate-950 object-cover" />
+            {errorEscaner && <p role="alert" className="text-sm text-red-700">{errorEscaner}</p>}
+          </section>
+        </div>
+      )}
     </>
   );
 }

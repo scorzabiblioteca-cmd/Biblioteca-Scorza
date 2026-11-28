@@ -76,7 +76,12 @@ public class LibroFormActivity extends AppCompatActivity {
                     String tipo = r.getData().getStringExtra(ScannerActivity.EXTRA_TIPO);
                     if (ScannedCode.TYPE_ISBN.equals(tipo)) {
                         etIsbn.setText(valor);
-                        verificarIsbn();
+                        tvError.setText("");
+                        if (editando) {
+                            Toast.makeText(this, "ISBN escaneado. Guarda los cambios para registrarlo.", Toast.LENGTH_LONG).show();
+                        } else {
+                            verificarIsbn();
+                        }
                     } else {
                         tvError.setText("El código leído no es un ISBN válido.");
                     }
@@ -150,7 +155,6 @@ public class LibroFormActivity extends AppCompatActivity {
             btnGuardar.setText("Guardar cambios");
             findViewById(R.id.spTipo).setVisibility(View.GONE);
             findViewById(R.id.spPrefijo).setVisibility(View.GONE);
-            findViewById(R.id.btnScanIsbn).setVisibility(View.GONE);
             btnGuardar.setEnabled(false);
             cargarLibroParaEditar();
         }

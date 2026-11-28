@@ -13,5 +13,6 @@ android/local.properties
 android/.idea/
 android/keystore.properties
 android/app/release.keystore
+android/credenciales-notas.txt
 *.iml
 *.tsbuildinfo
